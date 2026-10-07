@@ -106,6 +106,16 @@ if(ACADOS_WITH_CLARABEL)
     set_target_properties(libclarabel_c_shared PROPERTIES
         INTERFACE_INCLUDE_DIRECTORIES "${CLARABEL_INCLUDE_DIRS_EXPORT}"
         INTERFACE_LINK_LIBRARIES "${CLARABEL_LINK_LIBS_EXPORT}")
+
+    # Clarabel.cpp carries no install rules at all, so libclarabel_c.so is installed
+    # above but the headers it belongs to stay behind in the source tree. A consumer
+    # of the installed prefix that wants to call Clarabel itself - a whole-body
+    # controller with its own Clarabel solver, say - then has to take them from a
+    # second checkout, which is precisely how two copies drift apart. Install the
+    # tree next to the library instead. The layout matches what Clarabel.cpp's own
+    # README suggests, so -DCLARABEL_ROOT=<acados prefix> is enough to find both.
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/Clarabel.cpp/include/"
+            DESTINATION include/clarabel)
 endif()
 
 if (ACADOS_WITH_OOQP)
