@@ -19,9 +19,12 @@ SOLVER_TOLS = {
     'FULL_CONDENSING_QPOASES': 1e-6,
     'FULL_CONDENSING_DAQP': 1e-6,
     'PARTIAL_CONDENSING_DAQP': 1e-6,
+    'PARTIAL_CONDENSING_PROXQP': 1e-4,
+    'FULL_CONDENSING_PROXQP': 1e-4,
     'FULL_CONDENSING_HPIPM': 1e-5,
 }
-SOLVERS_WITH_SLACK_BOUND_MASKS = ['PARTIAL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_OSQP', 'PARTIAL_CONDENSING_CLARABEL']
+SOLVERS_WITH_SLACK_BOUND_MASKS = ['PARTIAL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_OSQP', 'PARTIAL_CONDENSING_CLARABEL',
+                                  'PARTIAL_CONDENSING_PROXQP']
 
 
 def create_solver(qp: AcadosOcpQp, qp_solver: str, warm_start: int = 0, tol: Optional[float] = None) -> AcadosOcpQpSolver:
@@ -29,6 +32,10 @@ def create_solver(qp: AcadosOcpQp, qp_solver: str, warm_start: int = 0, tol: Opt
     opts.qp_solver = qp_solver
     opts.iter_max = 4000
     opts.warm_start = warm_start
+    if tol is None and qp_solver == 'FULL_CONDENSING_PROXQP':
+        # ProxQP tests its residuals on the condensed QP; at the default 1e-6, the controls of
+        # this QP are only accurate to about 1e-4
+        tol = 1e-8
     if tol is not None:
         opts.tol_stat = opts.tol_eq = opts.tol_ineq = opts.tol_comp = tol
     return AcadosOcpQpSolver(qp, opts=opts)

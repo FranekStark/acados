@@ -11,10 +11,10 @@ import numpy as np
 N_HORIZON = 20
 SPARSITY_FIELDS = ['A', 'B', 'Q', 'R', 'S', 'C', 'D']
 # solvers that use the sparsity pattern
-SOLVERS = ['PARTIAL_CONDENSING_OSQP', 'PARTIAL_CONDENSING_CLARABEL']
+SOLVERS = ['PARTIAL_CONDENSING_OSQP', 'PARTIAL_CONDENSING_CLARABEL', 'PARTIAL_CONDENSING_PROXQP']
 # allowed difference to the reference solution of HPIPM.
 # NOTE: Clarabel stops on the duality gap, which bounds the error of the cost, not the one of the solution.
-TOL_REFERENCE = {'PARTIAL_CONDENSING_OSQP': 1e-4, 'PARTIAL_CONDENSING_CLARABEL': 1e-2}
+TOL_REFERENCE = {'PARTIAL_CONDENSING_OSQP': 1e-4, 'PARTIAL_CONDENSING_CLARABEL': 1e-2, 'PARTIAL_CONDENSING_PROXQP': 1e-4}
 N_TIMING_SOLVES = 5
 # longer chains show larger speedups, but take minutes: 30 masses and more are left out here
 N_MASS_VALUES = [3, 10, 20]

@@ -55,6 +55,15 @@ static dense_qp_result solve_dense_qp(dense_qp_solver_t solver_type, dense_qp_da
                        qp.d_ls.data(), qp.d_us.data(), qp_in);
 
     void *opts = dense_qp_opts_create(config, dims);
+#ifdef ACADOS_WITH_PROXQP
+    if (solver_type == DENSE_QP_PROXQP)
+    {
+        // tighten the ProxQP tolerances (default 1e-5) to meet the test tolerance
+        double tol = 1e-9;
+        config->opts_set(config, opts, "tol_stat", &tol);
+        config->opts_set(config, opts, "tol_comp", &tol);
+    }
+#endif
     dense_qp_out *qp_out = dense_qp_out_create(config, dims);
     dense_qp_solver *solver = dense_qp_create(config, dims, opts);
 
@@ -155,6 +164,10 @@ TEST_CASE("dense QP solvers with equality and soft constraints", "[dense QP solv
 #ifdef ACADOS_WITH_DAQP
     solver_names.push_back("DAQP");
     solver_types.push_back(DENSE_QP_DAQP);
+#endif
+#ifdef ACADOS_WITH_PROXQP
+    solver_names.push_back("PROXQP");
+    solver_types.push_back(DENSE_QP_PROXQP);
 #endif
 
     const double tol = 1e-6;

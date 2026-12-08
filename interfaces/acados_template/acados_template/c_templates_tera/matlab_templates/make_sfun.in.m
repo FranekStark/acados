@@ -142,6 +142,9 @@ COMPDEFINES = [ COMPDEFINES, ' -DACADOS_WITH_QPDUNES ' ];
 {%- elif solver_options.qp_solver is containing("DAQP") %}
 CFLAGS = [ CFLAGS, ' -DACADOS_WITH_DAQP' ];
 COMPDEFINES = [ COMPDEFINES, ' -DACADOS_WITH_DAQP' ];
+{%- elif solver_options.qp_solver is containing("PROXQP") %}
+CFLAGS = [ CFLAGS, ' -DACADOS_WITH_PROXQP ' ];
+COMPDEFINES = [ COMPDEFINES, ' -DACADOS_WITH_PROXQP ' ];
 {%- elif solver_options.qp_solver is containing("HPMPC") %}
 CFLAGS = [ CFLAGS, ' -DACADOS_WITH_HPMPC ' ];
 COMPDEFINES = [ COMPDEFINES, ' -DACADOS_WITH_HPMPC ' ];

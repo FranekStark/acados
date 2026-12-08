@@ -118,6 +118,10 @@ if(ACADOS_WITH_CLARABEL)
             DESTINATION include/clarabel)
 endif()
 
+if(ACADOS_WITH_PROXQP)
+    add_subdirectory(proxsuite_c)
+endif()
+
 if (ACADOS_WITH_OOQP)
     include(external/ooqp)
 endif()

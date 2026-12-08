@@ -15,6 +15,9 @@
 //#include "test/test_utils/eigen.h"
 
 #include "acados_c/ocp_qp_interface.h"
+#include "blasfeo/include/blasfeo_d_aux.h"
+
+#include <cmath>
 
 extern "C" {
 ocp_qp_xcond_solver_dims *create_ocp_qp_dims_mass_spring(ocp_qp_xcond_solver_config *config, int N, int nx_, int nu_, int nb_, int ng_, int ngN);
@@ -52,6 +55,10 @@ ocp_qp_solver_t hashit(std::string const &inString)
 #ifdef ACADOS_WITH_QORE
     if (inString == "DENSE_QORE") return FULL_CONDENSING_QORE;
 #endif
+#ifdef ACADOS_WITH_PROXQP
+    if (inString == "DENSE_PROXQP") return FULL_CONDENSING_PROXQP;
+    if (inString == "SPARSE_PROXQP") return PARTIAL_CONDENSING_PROXQP;
+#endif
     return (ocp_qp_solver_t) -1;
 }
 
@@ -70,6 +77,8 @@ double solver_tolerance(std::string const &inString)
     if (inString == "SPARSE_OOQP") return 1e-5;
     if (inString == "DENSE_OOQP") return 1e-5;
     if (inString == "SPARSE_OSQP") return 1e-8;
+    if (inString == "DENSE_PROXQP") return 1e-5;
+    if (inString == "SPARSE_PROXQP") return 1e-5;
 
     return -1;
 }
@@ -80,7 +89,7 @@ void set_N2(std::string const &inString, ocp_qp_xcond_solver_config *config, voi
 {
     bool option_found = false;
 
-    if ( inString=="SPARSE_HPIPM" | inString=="SPARSE_HPMPC" | inString == "SPARSE_OOQP" | inString == "SPARSE_OSQP" | inString == "SPARSE_DAQP" )
+    if ( inString=="SPARSE_HPIPM" | inString=="SPARSE_HPMPC" | inString == "SPARSE_OOQP" | inString == "SPARSE_OSQP" | inString == "SPARSE_DAQP" | inString == "SPARSE_PROXQP" )
     {
 		config->opts_set(config, opts, "cond_N", &N2);
     }
@@ -88,6 +97,13 @@ void set_N2(std::string const &inString, ocp_qp_xcond_solver_config *config, voi
     if (inString == "SPARSE_QPDUNES")
     {
 		config->opts_set(config, opts, "cond_N", &N2);
+    }
+
+    if ( inString == "SPARSE_PROXQP" | inString == "DENSE_PROXQP" )
+    {
+        // tighten the ProxQP tolerance (default 1e-5) to meet the test tolerance
+        double tol_stat = 1e-9;
+        config->opts_set(config, opts, "tol_stat", &tol_stat);
     }
 
 }
@@ -126,6 +142,11 @@ TEST_CASE("mass spring example", "[QP solvers]")
 #ifdef ACADOS_WITH_QORE
                                    ,
                                    "DENSE_QORE"
+#endif
+#ifdef ACADOS_WITH_PROXQP
+                                   ,
+                                   "DENSE_PROXQP",
+                                   "SPARSE_PROXQP"
 #endif
     };
 
@@ -309,6 +330,82 @@ TEST_CASE("native solver settings", "[QP solvers]")
             free(qp_in);
             free(qp_dims);
             free(opts);
+            free(config);
+        }
+    }
+}
+#endif
+
+
+
+#ifdef ACADOS_WITH_PROXQP
+// ProxQP reports a NaN in the QP data with ACADOS_NAN_DETECTED before its first iteration, and
+// the next solve with finite data succeeds, also when the NaN reached the first solve (ProxQP's
+// init, which also computes the preconditioner)
+TEST_CASE("ProxQP with NaN in the QP data", "[QP solvers]")
+{
+    vector<std::string> solvers = {"DENSE_PROXQP", "SPARSE_PROXQP"};
+
+    int N = 15;
+    double tol = 1e-5;
+
+    for (std::string solver : solvers)
+    {
+        SECTION(solver)
+        {
+            ocp_qp_solver_plan_t plan;
+            plan.qp_solver = hashit(solver);
+            ocp_qp_xcond_solver_config *config = ocp_qp_xcond_solver_config_create(plan);
+            ocp_qp_xcond_solver_dims *qp_dims = create_ocp_qp_dims_mass_spring(config, N, 8, 3, 11, 0, 0);
+            ocp_qp_in *qp_in = create_ocp_qp_in_mass_spring(qp_dims->orig_dims);
+            ocp_qp_out *qp_out = ocp_qp_out_create(qp_dims->orig_dims);
+            void *opts = ocp_qp_xcond_solver_opts_create(config, qp_dims);
+            set_N2(solver, config, opts, N, N);
+            ocp_qp_solver *qp_solver = ocp_qp_create(config, qp_dims, opts);
+            qp_info *info = (qp_info *) qp_out->misc;
+
+            auto check_solved = [&]()
+            {
+                REQUIRE(ocp_qp_solve(qp_solver, qp_in, qp_out) == ACADOS_SUCCESS);
+                double res[4];
+                ocp_qp_inf_norm_residuals(qp_dims->orig_dims, qp_in, qp_out, res);
+                for (int ii = 0; ii < 4; ii++)
+                {
+                    REQUIRE(res[ii] <= tol);
+                }
+            };
+            auto check_nan_detected = [&]()
+            {
+                REQUIRE(ocp_qp_solve(qp_solver, qp_in, qp_out) == ACADOS_NAN_DETECTED);
+                REQUIRE(info->num_iter == 0);
+            };
+
+            // NaN in the dynamics offset at the first solve
+            double b_value = qp_in->b[2].pa[1];
+            qp_in->b[2].pa[1] = NAN;
+            check_nan_detected();
+            qp_in->b[2].pa[1] = b_value;
+            check_solved();
+
+            // NaN in a dynamics matrix
+            double B_value = blasfeo_dgeex1(&qp_in->BAbt[3], 0, 0);
+            blasfeo_dgein1(NAN, &qp_in->BAbt[3], 0, 0);
+            check_nan_detected();
+            blasfeo_dgein1(B_value, &qp_in->BAbt[3], 0, 0);
+            check_solved();
+
+            // NaN in a bound, which ProxQP would otherwise solve without it
+            double d_value = qp_in->d[4].pa[0];
+            qp_in->d[4].pa[0] = NAN;
+            check_nan_detected();
+            qp_in->d[4].pa[0] = d_value;
+            check_solved();
+
+            free(qp_solver);
+            free(opts);
+            free(qp_out);
+            free(qp_in);
+            free(qp_dims);
             free(config);
         }
     }

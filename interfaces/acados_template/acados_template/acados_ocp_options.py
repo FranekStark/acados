@@ -164,7 +164,9 @@ class AcadosOcpOptions:
             'PARTIAL_CONDENSING_OSQP',
             'PARTIAL_CONDENSING_CLARABEL',
             'FULL_CONDENSING_DAQP',
-            'PARTIAL_CONDENSING_DAQP')
+            'PARTIAL_CONDENSING_DAQP',
+            'PARTIAL_CONDENSING_PROXQP',
+            'FULL_CONDENSING_PROXQP')
 
         Default: 'PARTIAL_CONDENSING_HPIPM'.
 
@@ -228,7 +230,8 @@ class AcadosOcpOptions:
         qp_solvers = ('PARTIAL_CONDENSING_HPIPM', \
                 'FULL_CONDENSING_QPOASES', 'FULL_CONDENSING_HPIPM', \
                 'PARTIAL_CONDENSING_QPDUNES', 'PARTIAL_CONDENSING_OSQP', 'PARTIAL_CONDENSING_CLARABEL', \
-                'FULL_CONDENSING_DAQP', 'PARTIAL_CONDENSING_DAQP')
+                'FULL_CONDENSING_DAQP', 'PARTIAL_CONDENSING_DAQP', \
+                'PARTIAL_CONDENSING_PROXQP', 'FULL_CONDENSING_PROXQP')
         if qp_solver in qp_solvers:
             self.__qp_solver = qp_solver
         else:
@@ -1046,6 +1049,12 @@ class AcadosOcpOptions:
         For OSQP:
         - 0: cold
         - 1: warm
+
+        For ProxQP:
+        - 0: cold, ProxQP solves the equality constrained problem for an initial guess
+        - 1: warm, the previous solution is reused, the proximal parameters are reset
+        - 2, 3: hot, the proximal parameters are reused as well.
+          NOTE: ProxQP can report solved for iterates far from optimal in this mode.
 
         Default: 0
         """
@@ -2376,7 +2385,8 @@ class AcadosOcpQpOptions:
     _qp_solvers = ('PARTIAL_CONDENSING_HPIPM',
                    'FULL_CONDENSING_QPOASES', 'FULL_CONDENSING_HPIPM',
                    'PARTIAL_CONDENSING_QPDUNES', 'PARTIAL_CONDENSING_OSQP', 'PARTIAL_CONDENSING_CLARABEL',
-                   'FULL_CONDENSING_DAQP', 'PARTIAL_CONDENSING_DAQP')
+                   'FULL_CONDENSING_DAQP', 'PARTIAL_CONDENSING_DAQP',
+                   'PARTIAL_CONDENSING_PROXQP', 'FULL_CONDENSING_PROXQP')
     _fields = ['tol_stat', 'tol_eq', 'tol_ineq', 'tol_comp', 'iter_max',
                'warm_start', 'print_level', 'cond_ric_alg']
     _pcond_fields = ['cond_N', 'cond_block_size']
@@ -2425,7 +2435,9 @@ class AcadosOcpQpOptions:
             'PARTIAL_CONDENSING_OSQP',
             'PARTIAL_CONDENSING_CLARABEL',
             'FULL_CONDENSING_DAQP',
-            'PARTIAL_CONDENSING_DAQP')
+            'PARTIAL_CONDENSING_DAQP',
+            'PARTIAL_CONDENSING_PROXQP',
+            'FULL_CONDENSING_PROXQP')
 
         Subclasses for specific QP solvers, e.g. :class:`AcadosQpHpipmOptions`, only allow the corresponding solvers.
 
@@ -2595,6 +2607,12 @@ class AcadosOcpQpOptions:
         - 0: cold
         - 1: warm
 
+        For ProxQP:
+        - 0: cold, ProxQP solves the equality constrained problem for an initial guess
+        - 1: warm, the previous solution is reused, the proximal parameters are reset
+        - 2, 3: hot, the proximal parameters are reused as well.
+          NOTE: ProxQP can report solved for iterates far from optimal in this mode.
+
         Default: :code:`None`
         """
         return self.__warm_start
@@ -2718,7 +2736,7 @@ class AcadosOcpQpOptions:
         If True, the QP is created with sparsity patterns for the matrices A, B, Q, S, R, C, D.
         The patterns are all ones by default, i.e. dense.
         Entries that are zero in a pattern are treated as zero by the QP solver.
-        Currently only supported for PARTIAL_CONDENSING_OSQP and PARTIAL_CONDENSING_CLARABEL.
+        Currently only supported for PARTIAL_CONDENSING_OSQP, PARTIAL_CONDENSING_CLARABEL and PARTIAL_CONDENSING_PROXQP.
         Default: :code:`False`
         """
         return self.__with_sparsity
@@ -2748,8 +2766,8 @@ class AcadosOcpQpOptions:
                 raise ValueError(f'cond_block_size = {self.cond_block_size} should have length cond_N+1 = {self.cond_N+1}.')
 
         # sparsity options
-        if self.with_sparsity and self.qp_solver not in ['PARTIAL_CONDENSING_OSQP', 'PARTIAL_CONDENSING_CLARABEL']:
-            raise ValueError(f'with_sparsity is only supported for PARTIAL_CONDENSING_OSQP and PARTIAL_CONDENSING_CLARABEL, but qp_solver = {self.qp_solver}.')
+        if self.with_sparsity and self.qp_solver not in ['PARTIAL_CONDENSING_OSQP', 'PARTIAL_CONDENSING_CLARABEL', 'PARTIAL_CONDENSING_PROXQP']:
+            raise ValueError(f'with_sparsity is only supported for PARTIAL_CONDENSING_OSQP, PARTIAL_CONDENSING_CLARABEL and PARTIAL_CONDENSING_PROXQP, but qp_solver = {self.qp_solver}.')
 
     def get(self, key, default=None):
         """
