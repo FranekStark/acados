@@ -884,12 +884,37 @@ int dense_qp_qpoases(void *config_, dense_qp_in *qp_in, dense_qp_out *qp_out, vo
     memory->iter = nwsr;
 
 
-    int acados_status = qpoases_status;
-    if (qpoases_status == SUCCESSFUL_RETURN) acados_status = ACADOS_SUCCESS;
-    else if (qpoases_status == RET_MAX_NWSR_REACHED) acados_status = ACADOS_MAXITER;
-    else if( qpoases_status == RET_INIT_FAILED_INFEASIBILITY) acados_status = ACADOS_INFEASIBLE;
-    else if( qpoases_status == RET_INIT_FAILED_UNBOUNDEDNESS) acados_status = ACADOS_UNBOUNDED;
-    else acados_status = ACADOS_UNKNOWN;
+    // the hotstart statuses come from QProblem_hotstart (warm_start 2); the initialization reports
+    // infeasibility and unboundedness as RET_INIT_FAILED_*
+    int acados_status;
+    if (qpoases_status == SUCCESSFUL_RETURN)
+    {
+        acados_status = ACADOS_SUCCESS;
+    }
+    else if (qpoases_status == RET_MAX_NWSR_REACHED)
+    {
+        acados_status = ACADOS_MAXITER;
+    }
+    else if (qpoases_status == RET_INIT_FAILED_INFEASIBILITY)
+    {
+        acados_status = ACADOS_INFEASIBLE;
+    }
+    else if (qpoases_status == RET_HOTSTART_STOPPED_INFEASIBILITY)
+    {
+        acados_status = ACADOS_INFEASIBLE;
+    }
+    else if (qpoases_status == RET_INIT_FAILED_UNBOUNDEDNESS)
+    {
+        acados_status = ACADOS_UNBOUNDED;
+    }
+    else if (qpoases_status == RET_HOTSTART_STOPPED_UNBOUNDEDNESS)
+    {
+        acados_status = ACADOS_UNBOUNDED;
+    }
+    else
+    {
+        acados_status = ACADOS_UNKNOWN;
+    }
     return acados_status;
 }
 

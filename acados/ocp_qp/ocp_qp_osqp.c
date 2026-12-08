@@ -1248,23 +1248,47 @@ int ocp_qp_osqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
     info->t_computed = 1;
 
     OSQPInt osqp_status = mem->osqp_solver->info->status_val;
-    int acados_status = osqp_status;
+    int acados_status;
 
     // check exit conditions
+    // NOTE: OSQP reports the *_INACCURATE statuses only when it hits the iteration or time limit
+    // and the result passes the termination test with 10 times the tolerances.
     if (osqp_status == OSQP_SOLVED)
     {
-        //printf("\nOSQP solved\n");
         acados_status = ACADOS_SUCCESS;
     }
     else if (osqp_status == OSQP_MAX_ITER_REACHED)
     {
-        //printf("\nOSQP max iter reached\n");
+        acados_status = ACADOS_MAXITER;
+    }
+    else if (osqp_status == OSQP_SOLVED_INACCURATE)
+    {
         acados_status = ACADOS_MAXITER;
     }
     else if (osqp_status == OSQP_PRIMAL_INFEASIBLE)
     {
-        //printf("\nOSQP primal infeasible\n");
         acados_status = ACADOS_INFEASIBLE;
+    }
+    else if (osqp_status == OSQP_PRIMAL_INFEASIBLE_INACCURATE)
+    {
+        acados_status = ACADOS_INFEASIBLE;
+    }
+    else if (osqp_status == OSQP_DUAL_INFEASIBLE)
+    {
+        acados_status = ACADOS_UNBOUNDED;
+    }
+    else if (osqp_status == OSQP_DUAL_INFEASIBLE_INACCURATE)
+    {
+        acados_status = ACADOS_UNBOUNDED;
+    }
+    else if (osqp_status == OSQP_TIME_LIMIT_REACHED)
+    {
+        acados_status = ACADOS_TIMEOUT;
+    }
+    else if (osqp_status == OSQP_NON_CVX)
+    {
+        // OSQP reports this when its residuals diverge
+        acados_status = ACADOS_QP_FAILURE;
     }
     else
     {

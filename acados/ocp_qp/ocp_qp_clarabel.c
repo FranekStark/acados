@@ -1264,34 +1264,55 @@ int ocp_qp_clarabel(void *config_, void *qp_in_, void *qp_out_, void *opts_, voi
     info->num_iter = clarabel_info.iterations;
     mem->iter = clarabel_info.iterations;
 
-    // map the Clarabel status to the acados status
+    // status
+    int acados_status;
     ClarabelSolverStatus clarabel_status = mem->solution.status;
+    // NOTE: Clarabel reports the Almost* statuses after an error or the iteration or time limit,
+    // when the result passes the termination test with its reduced tolerances.
     if (clarabel_status == ClarabelSolved)
-        return ACADOS_SUCCESS;
-    if (clarabel_status == ClarabelPrimalInfeasible)
-        // the returned solution is a certificate of primal infeasibility
-        return ACADOS_INFEASIBLE;
-    if (clarabel_status == ClarabelDualInfeasible)
-        // the returned solution is a certificate of dual infeasibility
-        return ACADOS_UNBOUNDED;
-    if (clarabel_status == ClarabelMaxIterations)
-        return ACADOS_MAXITER;
-    if (clarabel_status == ClarabelMaxTime)
-        return ACADOS_TIMEOUT;
-    if (clarabel_status == ClarabelInsufficientProgress)
-        // the step size became too small, as for ACADOS_MINSTEP in HPIPM
-        return ACADOS_MINSTEP;
-    if ((clarabel_status == ClarabelAlmostSolved) || (clarabel_status == ClarabelAlmostPrimalInfeasible) || (clarabel_status == ClarabelAlmostDualInfeasible))
     {
-        // reduced accuracy: the requested tolerances are not met
-#ifndef ACADOS_SILENT
-        printf("\nocp_qp_clarabel: failing due to reduced accuracy result "
-            "(Clarabel status %d).\n", (int) clarabel_status);
-#endif
-        return ACADOS_QP_FAILURE;
+        acados_status = ACADOS_SUCCESS;
     }
-    // ClarabelNumericalError, ClarabelUnsolved, ClarabelCallbackTerminated and any other status
-    return ACADOS_QP_FAILURE;
+    else if (clarabel_status == ClarabelMaxIterations)
+    {
+        acados_status = ACADOS_MAXITER;
+    }
+    else if (clarabel_status == ClarabelAlmostSolved)
+    {
+        acados_status = ACADOS_MAXITER;
+    }
+    else if (clarabel_status == ClarabelPrimalInfeasible)
+    {
+        acados_status = ACADOS_INFEASIBLE;
+    }
+    else if (clarabel_status == ClarabelAlmostPrimalInfeasible)
+    {
+        acados_status = ACADOS_INFEASIBLE;
+    }
+    else if (clarabel_status == ClarabelDualInfeasible)
+    {
+        acados_status = ACADOS_UNBOUNDED;
+    }
+    else if (clarabel_status == ClarabelAlmostDualInfeasible)
+    {
+        acados_status = ACADOS_UNBOUNDED;
+    }
+    else if (clarabel_status == ClarabelMaxTime)
+    {
+        acados_status = ACADOS_TIMEOUT;
+    }
+    else if (clarabel_status == ClarabelInsufficientProgress)
+    {
+        // the step size became too small, as for ACADOS_MINSTEP in HPIPM
+        acados_status = ACADOS_MINSTEP;
+    }
+    else
+    {
+        // NumericalError, CallbackTerminated, Unsolved
+        acados_status = ACADOS_QP_FAILURE;
+    }
+
+    return acados_status;
 }
 
 

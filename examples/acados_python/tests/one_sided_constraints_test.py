@@ -84,8 +84,9 @@ def main(constraint_variant='one_sided',
             # complementarity residual does not converge to tolerance if infty is not defined properly
             expected_status = 2
         elif qp_solver == 'PARTIAL_CONDENSING_CLARABEL':
-            # QP solver fails if infty is not defined properly
-            expected_status = 4
+            # Clarabel only reaches its reduced accuracy if infty is not defined properly; acados maps
+            # this AlmostSolved status to MAXITER, so SQP runs into its iteration limit
+            expected_status = 2
 
     # set options
     ocp.solver_options.qp_solver = qp_solver
