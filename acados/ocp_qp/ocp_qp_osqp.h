@@ -25,6 +25,11 @@ typedef struct ocp_qp_osqp_opts_
 {
     OSQPSettings *osqp_opts;
     int print_level;
+    // generic tolerances as requested, negative if not set
+    double tol_stat;
+    double tol_eq;
+    double tol_ineq;
+    double tol_comp;
 } ocp_qp_osqp_opts;
 
 

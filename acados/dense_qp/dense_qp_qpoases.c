@@ -98,7 +98,14 @@ void dense_qp_qpoases_opts_initialize_default(void *config_, dense_qp_dims *dims
     opts->hotstart = 0;
     opts->set_acado_opts = 1;
     opts->compute_t = 1;
-    opts->tolerance = 1e-4;
+
+    // without requested tolerances, the termination tolerance of qpOASES' MPC preset
+    Options preset;
+    Options_setToMPC(&preset);
+    opts->tolerance = preset.terminationTolerance;
+    opts->tol_stat = -1.0;
+    opts->tol_eq = -1.0;
+    opts->tol_ineq = -1.0;
 
     return;
 }
@@ -114,29 +121,65 @@ void dense_qp_qpoases_opts_update(void *config_, dense_qp_dims *dims, void *opts
 
 
 
+// the smaller of two requested tolerances; a tolerance <= 0 counts as not requested
+static double dense_qp_qpoases_min_requested_tol(double a, double b)
+{
+    if (a <= 0.0)
+    {
+        return b;
+    }
+    if (b <= 0.0)
+    {
+        return a;
+    }
+    if (a < b)
+    {
+        return a;
+    }
+    return b;
+}
+
+
+
+// The generic tolerances bound acados' absolute residuals (infinity norm). qpOASES stops when the
+// gradient and bounds of the QP it has solved are within terminationTolerance, relatively, of the
+// requested ones: this bounds stationarity and the bound violations relatively, while
+// complementarity and the multiplier signs hold exactly. So terminationTolerance is the smallest of
+// tol_stat, tol_eq and tol_ineq as currently requested; tol_comp needs no tolerance.
+static void dense_qp_qpoases_apply_tolerances(dense_qp_qpoases_opts *opts)
+{
+    double tol = dense_qp_qpoases_min_requested_tol(opts->tol_stat, opts->tol_eq);
+    tol = dense_qp_qpoases_min_requested_tol(tol, opts->tol_ineq);
+    if (tol > 0.0)
+    {
+        opts->tolerance = tol;
+    }
+}
+
+
+
 void dense_qp_qpoases_opts_set(void *config_, void *opts_, const char *field, void *value)
 {
     dense_qp_qpoases_opts *opts = opts_;
 
     if (!strcmp(field, "tol_stat"))
     {
-        double *tol = value;
-        opts->tolerance = MIN(opts->tolerance, *tol);
+        opts->tol_stat = *(double *) value;
+        dense_qp_qpoases_apply_tolerances(opts);
     }
     else if (!strcmp(field, "tol_eq"))
     {
-        double *tol = value;
-        opts->tolerance = MIN(opts->tolerance, *tol);
+        opts->tol_eq = *(double *) value;
+        dense_qp_qpoases_apply_tolerances(opts);
     }
     else if (!strcmp(field, "tol_ineq"))
     {
-        double *tol = value;
-        opts->tolerance = MIN(opts->tolerance, *tol);
+        opts->tol_ineq = *(double *) value;
+        dense_qp_qpoases_apply_tolerances(opts);
     }
     else if (!strcmp(field, "tol_comp"))
     {
-        double *tol = value;
-        opts->tolerance = MIN(opts->tolerance, *tol);
+        // complementarity holds exactly in qpOASES' working set
     }
     else if (!strcmp(field, "warm_start"))
     {

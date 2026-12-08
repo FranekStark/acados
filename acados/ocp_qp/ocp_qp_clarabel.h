@@ -28,6 +28,10 @@ typedef struct ocp_qp_clarabel_opts_
     ClarabelDefaultSettings *clarabel_opts;
     int print_level;
     int first_run;
+    // generic tolerances as requested, negative if not set
+    double tol_stat;
+    double tol_eq;
+    double tol_ineq;
 
 } ocp_qp_clarabel_opts;
 

@@ -107,11 +107,10 @@ void ocp_qp_daqp_opts_set(void *config_, void *opts_, const char *field, void *v
     }
     else if (!strcmp(field, "tol_ineq"))
     {
-        // At most the default of DAQP: a looser tolerance gains little for an
-        // active-set method, but accepts violations of soft constraints that
-        // the L1 penalty of an NLP solver weighs heavily
+        // a constraint violated by more than primal_tol is added to the working set, so this
+        // bounds the violation of the inequalities, as in dense_qp_daqp
         double *tol = value;
-        opts->daqp_opts->primal_tol = MIN(*tol, DAQP_DEFAULT_PRIM_TOL);
+        opts->daqp_opts->primal_tol = *tol;
     }
     else if (!strcmp(field, "iter_max"))
     {

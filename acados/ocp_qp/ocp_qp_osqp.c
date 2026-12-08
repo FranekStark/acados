@@ -8,6 +8,7 @@
 
 
 #include <assert.h>
+#include <math.h>
 #include <string.h>
 
 // blasfeo
@@ -816,11 +817,17 @@ void ocp_qp_osqp_opts_initialize_default(void *config_, void *dims_, void *opts_
 {
     ocp_qp_osqp_opts *opts = opts_;
 
+    // OSQP's defaults except for polishing, which the generic tolerances rely on, see ocp_qp_osqp
     osqp_set_default_settings(opts->osqp_opts);
     opts->osqp_opts->verbose = 0;
     opts->osqp_opts->polishing = 1;
     opts->osqp_opts->check_termination = 5;
     opts->osqp_opts->warm_starting = 1;
+
+    opts->tol_stat = -1.0;
+    opts->tol_eq = -1.0;
+    opts->tol_ineq = -1.0;
+    opts->tol_comp = -1.0;
 
     return;
 }
@@ -833,6 +840,50 @@ void ocp_qp_osqp_opts_update(void *config_, void *dims_, void *opts_)
 
     return;
 }
+
+// the smaller of two requested tolerances; a tolerance <= 0 counts as not requested
+static double ocp_qp_osqp_min_requested_tol(double a, double b)
+{
+    if (a <= 0.0)
+    {
+        return b;
+    }
+    if (b <= 0.0)
+    {
+        return a;
+    }
+    if (a < b)
+    {
+        return a;
+    }
+    return b;
+}
+
+
+
+// the smallest requested generic tolerance, negative if none is set
+static double ocp_qp_osqp_requested_tol(const ocp_qp_osqp_opts *opts)
+{
+    double tol = ocp_qp_osqp_min_requested_tol(opts->tol_stat, opts->tol_eq);
+    tol = ocp_qp_osqp_min_requested_tol(tol, opts->tol_ineq);
+    return ocp_qp_osqp_min_requested_tol(tol, opts->tol_comp);
+}
+
+
+
+// The generic tolerances are applied in ocp_qp_osqp. Here, a tolerance of 1e-3 or below switches
+// on polishing with 5 refinement steps; like all settings, the last one set counts.
+static void ocp_qp_osqp_tolerance_set(ocp_qp_osqp_opts *opts)
+{
+    double tol = ocp_qp_osqp_requested_tol(opts);
+    if (tol > 0.0 && tol <= 1e-3)
+    {
+        opts->osqp_opts->polishing = 1;
+        opts->osqp_opts->polish_refine_iter = 5;
+    }
+}
+
+
 
 void ocp_qp_osqp_opts_set(void *config_, void *opts_, const char *field, void *value)
 {
@@ -857,35 +908,25 @@ void ocp_qp_osqp_opts_set(void *config_, void *opts_, const char *field, void *v
     }
     else if (!strcmp(field, "tol_stat"))
     {
-        double *tol = value;
-        // printf("in ocp_qp_osqp_opts_set, tol_stat %e\n", *tol);
-
-        // opts->osqp_opts->eps_rel = *tol;
-        // opts->osqp_opts->eps_dual_inf = *tol;
-
-        opts->osqp_opts->eps_rel = MAX(*tol, 1e-5);
-        opts->osqp_opts->eps_dual_inf = MAX(*tol, 1e-5);
-
-        if (*tol <= 1e-3)
-        {
-            opts->osqp_opts->polishing = 1;
-            opts->osqp_opts->polish_refine_iter = 5;
-        }
+        opts->tol_stat = *(double *) value;
+        ocp_qp_osqp_tolerance_set(opts);
     }
     else if (!strcmp(field, "tol_eq"))
     {
-        double *tol = value;
-        opts->osqp_opts->eps_prim_inf = *tol;
+        opts->tol_eq = *(double *) value;
+        ocp_qp_osqp_tolerance_set(opts);
     }
     else if (!strcmp(field, "tol_ineq"))
     {
-        double *tol = value;
-        opts->osqp_opts->eps_prim_inf = *tol;
+        opts->tol_ineq = *(double *) value;
+        ocp_qp_osqp_tolerance_set(opts);
     }
     else if (!strcmp(field, "tol_comp"))
     {
-        // "OSQP always satisfies complementary slackness conditions
-        //  with machine precision by construction." - Strellato2020
+        // OSQP keeps y and z complementary at every iterate, but complementarity with respect to
+        // the constraint values Ax is only reached through the duality gap, tested with eps_abs
+        opts->tol_comp = *(double *) value;
+        ocp_qp_osqp_tolerance_set(opts);
     }
     else if (!strcmp(field, "warm_start"))
     {
@@ -1177,6 +1218,26 @@ void ocp_qp_osqp_terminate(void *config_, void *mem_, void *work_)
 
 
 
+// OSQP's own termination test with eps_abs = tol and eps_rel = 0, applied to the solution it returned
+static int ocp_qp_osqp_solution_meets_tol(const OSQPSolver *solver, double tol)
+{
+    const OSQPInfo *osqp_info = solver->info;
+    if (osqp_info->status_val != OSQP_SOLVED)
+    {
+        return 0;
+    }
+    if (osqp_info->prim_res >= tol || osqp_info->dual_res >= tol)
+    {
+        return 0;
+    }
+    if (solver->settings->check_dualgap && fabs(osqp_info->duality_gap) >= tol)
+    {
+        return 0;
+    }
+    return 1;
+}
+
+
 
 int ocp_qp_osqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *mem_, void *work_)
 {
@@ -1212,18 +1273,42 @@ int ocp_qp_osqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
 
     acados_tic(&qp_timer);
 
+    // The generic tolerances bound acados' absolute residuals (infinity norm). OSQP tests its
+    // primal residual (equalities and inequalities), its dual residual (stationarity) and its
+    // duality gap (the complementarity products plus a stationarity term) against
+    // eps_abs + eps_rel * (size of the terms). So the smallest requested tolerance tol
+    // corresponds to eps_abs = tol, eps_rel = 0; the infeasibility thresholds keep OSQP's values.
+    // ADMM alone needs many iterations for a small eps_abs. OSQP gets accurate solutions fast by
+    // polishing: it stops ADMM early, takes the constraints that look active and solves the
+    // equality constrained QP on them, which is exact if that guess is right. Hence two phases:
+    // 1. ADMM with eps_abs = max(tol, eps_abs of the settings), eps_rel = 0, then polishing;
+    // 2. only if that solution misses tol: ADMM continues from it with eps_abs = tol, eps_rel = 0,
+    //    without polishing, for the iterations left of max_iter.
+    // Without polishing, phase 1 already uses eps_abs = tol. Without a requested tolerance, OSQP
+    // runs once with its settings.
+    double tol = ocp_qp_osqp_requested_tol(opts);
+    OSQPSettings settings = *opts->osqp_opts;
+    if (tol > 0.0)
+    {
+        settings.eps_rel = 0.0;
+        if (!settings.polishing || tol > settings.eps_abs)
+        {
+            settings.eps_abs = tol;
+        }
+    }
+
     // update osqp solver with new data
     if (!mem->first_run)
     {
         osqp_update_data_vec(mem->osqp_solver, mem->q, mem->l, mem->u);
         osqp_update_data_mat(mem->osqp_solver, mem->P_x, NULL, mem->P->p[mem->P->n],
                              mem->A_x, NULL, mem->A->p[mem->A->n]);
-        osqp_update_settings(mem->osqp_solver, opts->osqp_opts);
+        osqp_update_settings(mem->osqp_solver, &settings);
     }
     else
     {
         if (osqp_setup(&mem->osqp_solver, mem->P, mem->q, mem->A, mem->l, mem->u,
-                       mem->A->m, mem->P->n, opts->osqp_opts) != 0)
+                       mem->A->m, mem->P->n, &settings) != 0)
         {
             printf("\nerror: ocp_qp_osqp: osqp_setup failed\n");
             exit(1);
@@ -1234,8 +1319,21 @@ int ocp_qp_osqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
     // solve OSQP
     acados_tic(&solver_call_timer);
     osqp_solve(mem->osqp_solver);
-    mem->time_qp_solver_call = acados_toc(&solver_call_timer);
     mem->iter = mem->osqp_solver->info->iter;
+    if (tol > 0.0 && mem->osqp_solver->info->status_val == OSQP_SOLVED &&
+        !ocp_qp_osqp_solution_meets_tol(mem->osqp_solver, tol) &&
+        mem->iter < opts->osqp_opts->max_iter)
+    {
+        settings.eps_abs = tol;
+        settings.eps_rel = 0.0;
+        settings.warm_starting = 1;
+        settings.polishing = 0;
+        settings.max_iter = opts->osqp_opts->max_iter - mem->iter;
+        osqp_update_settings(mem->osqp_solver, &settings);
+        osqp_solve(mem->osqp_solver);
+        mem->iter += mem->osqp_solver->info->iter;
+    }
+    mem->time_qp_solver_call = acados_toc(&solver_call_timer);
 
     // fill qp_out
     fill_in_qp_out(qp_in, qp_out, mem);
@@ -1244,7 +1342,7 @@ int ocp_qp_osqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
     // info
     info->solve_QP_time = acados_toc(&qp_timer);
     info->total_time = acados_toc(&tot_timer);
-    info->num_iter = mem->osqp_solver->info->iter;
+    info->num_iter = mem->iter;
     info->t_computed = 1;
 
     OSQPInt osqp_status = mem->osqp_solver->info->status_val;
@@ -1255,7 +1353,15 @@ int ocp_qp_osqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
     // and the result passes the termination test with 10 times the tolerances.
     if (osqp_status == OSQP_SOLVED)
     {
-        acados_status = ACADOS_SUCCESS;
+        // solved, but no iterations left to reach the requested tolerance after phase 1
+        if (tol > 0.0 && !ocp_qp_osqp_solution_meets_tol(mem->osqp_solver, tol))
+        {
+            acados_status = ACADOS_MAXITER;
+        }
+        else
+        {
+            acados_status = ACADOS_SUCCESS;
+        }
     }
     else if (osqp_status == OSQP_MAX_ITER_REACHED)
     {

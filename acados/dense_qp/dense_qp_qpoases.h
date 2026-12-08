@@ -31,7 +31,11 @@ typedef struct dense_qp_qpoases_opts_
                    // with frozen sensitivities)
     int set_acado_opts;  // use same options as in acado code generation
     int compute_t;       // compute t in qp_out (to have correct residuals in NLP)
-    double tolerance;  // terminationTolerance
+    double tolerance;  // terminationTolerance, see dense_qp_qpoases_apply_tolerances
+    // generic tolerances as requested, negative if not set
+    double tol_stat;
+    double tol_eq;
+    double tol_ineq;
 } dense_qp_qpoases_opts;
 
 typedef struct dense_qp_qpoases_memory_

@@ -840,6 +840,10 @@ void ocp_qp_clarabel_opts_initialize_default(void *config_, void *dims_, void *o
 
     opts->first_run = 1;
 
+    opts->tol_stat = -1.0;
+    opts->tol_eq = -1.0;
+    opts->tol_ineq = -1.0;
+
     return;
 }
 
@@ -851,6 +855,46 @@ void ocp_qp_clarabel_opts_update(void *config_, void *dims_, void *opts_)
 
     return;
 }
+
+// the smaller of two requested tolerances; a tolerance <= 0 counts as not requested
+static double ocp_qp_clarabel_min_requested_tol(double a, double b)
+{
+    if (a <= 0.0)
+    {
+        return b;
+    }
+    if (b <= 0.0)
+    {
+        return a;
+    }
+    if (a < b)
+    {
+        return a;
+    }
+    return b;
+}
+
+
+
+// The generic tolerances bound acados' absolute residuals (infinity norm). Clarabel tests its
+// primal and dual residuals against tol_feas, relative to the size of data and iterate (this
+// normalisation cannot be switched off), and its duality gap against tol_gap_abs or tol_gap_rel.
+// So tol_feas is the smallest of tol_stat, tol_eq and tol_ineq, and tol_comp bounds the absolute
+// gap, which at a feasible point is the sum of the complementarity products; tol_gap_rel is 0, so
+// only the absolute gap counts. The infeasibility thresholds keep Clarabel's defaults.
+// Clarabel takes settings only before its first solve, see the start of ocp_qp_clarabel_opts_set:
+// the adaptive QP tolerance strategies of the NLP solvers therefore do not reach it.
+static void ocp_qp_clarabel_apply_feasibility_tolerance(ocp_qp_clarabel_opts *opts)
+{
+    double tol = ocp_qp_clarabel_min_requested_tol(opts->tol_stat, opts->tol_eq);
+    tol = ocp_qp_clarabel_min_requested_tol(tol, opts->tol_ineq);
+    if (tol > 0.0)
+    {
+        opts->clarabel_opts->tol_feas = tol;
+    }
+}
+
+
 
 void ocp_qp_clarabel_opts_set(void *config_, void *opts_, const char *field, void *value)
 {
@@ -877,23 +921,27 @@ void ocp_qp_clarabel_opts_set(void *config_, void *opts_, const char *field, voi
     }
     else if (!strcmp(field, "tol_stat"))
     {
-        double *tol = value;
-        // printf("in ocp_qp_clarabel_opts_set, tol_stat %e\n", *tol);
-        opts->clarabel_opts->tol_gap_abs = *tol;
+        opts->tol_stat = *(double *) value;
+        ocp_qp_clarabel_apply_feasibility_tolerance(opts);
     }
     else if (!strcmp(field, "tol_eq"))
     {
-        double *tol = value;
-        opts->clarabel_opts->tol_infeas_abs = *tol;
+        opts->tol_eq = *(double *) value;
+        ocp_qp_clarabel_apply_feasibility_tolerance(opts);
     }
     else if (!strcmp(field, "tol_ineq"))
     {
-        double *tol = value;
-        opts->clarabel_opts->tol_infeas_abs = *tol;
+        opts->tol_ineq = *(double *) value;
+        ocp_qp_clarabel_apply_feasibility_tolerance(opts);
     }
     else if (!strcmp(field, "tol_comp"))
     {
-        // do nothing
+        double *tol = value;
+        if (*tol > 0.0)
+        {
+            opts->clarabel_opts->tol_gap_abs = *tol;
+            opts->clarabel_opts->tol_gap_rel = 0.0;
+        }
     }
     else if (!strcmp(field, "warm_start"))
     {

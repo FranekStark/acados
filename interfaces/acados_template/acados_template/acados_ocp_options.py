@@ -670,6 +670,8 @@ class AcadosOcpOptions:
             4) ``qp_tol_comp = nlp_qp_tol_safety_factor * nlp_solver_tol_comp * min_constraint_scaling``
             5) cap all QP tolerances to a minimum of ``nlp_qp_tol_min_*``.
 
+        Note: Clarabel takes its tolerances only before its first solve, so the adaptive strategies do not reach it.
+
         Default: "FIXED_QP_TOL".
         """
         return self.__nlp_qp_tol_strategy
