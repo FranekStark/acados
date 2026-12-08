@@ -54,6 +54,8 @@ typedef struct ocp_qp_osqp_memory_
     OSQPCscMatrix *P;
     OSQPCscMatrix *A;
     OSQPSolver *osqp_solver;
+    // settings passed to osqp_setup, to detect later changes of settings that only osqp_setup reads
+    OSQPSettings setup_settings;
 
     double time_qp_solver_call;
     int iter;

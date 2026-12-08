@@ -36,6 +36,9 @@ typedef struct dense_qp_qpoases_opts_
     double tol_stat;
     double tol_eq;
     double tol_ineq;
+    // qpOASES options set as "qpoases_<name>", applied on top of the preset at every solve
+    void *native_options;     // qpOASES Options
+    int *native_options_set;  // one flag per option of the table in dense_qp_qpoases.c
 } dense_qp_qpoases_opts;
 
 typedef struct dense_qp_qpoases_memory_

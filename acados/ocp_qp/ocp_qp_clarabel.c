@@ -8,6 +8,7 @@
 
 
 #include <assert.h>
+#include <stddef.h>
 #include <string.h>
 
 // blasfeo
@@ -895,6 +896,125 @@ static void ocp_qp_clarabel_apply_feasibility_tolerance(ocp_qp_clarabel_opts *op
 }
 
 
+// Clarabel settings which can be set by their Clarabel name with the prefix "clarabel_",
+// e.g. "clarabel_max_step_fraction". Integer valued and boolean settings take an int, real valued
+// ones a double, direct_solve_method its Clarabel value as int.
+// Left out: presolve_enable (see ocp_qp_clarabel_setting_set), and the chordal decomposition and
+// Pardiso settings, which only exist in Clarabel builds with SDP or MKL support.
+typedef enum
+{
+    CLARABEL_SETTING_UINT,
+    CLARABEL_SETTING_BOOL,
+    CLARABEL_SETTING_FLOAT,
+    CLARABEL_SETTING_DOUBLE,
+    CLARABEL_SETTING_SOLVE_METHOD,
+} ocp_qp_clarabel_setting_type;
+
+typedef struct
+{
+    const char *name;
+    ocp_qp_clarabel_setting_type type;
+    size_t offset;
+} ocp_qp_clarabel_setting;
+
+#define CLARABEL_SETTING(name, type) {#name, type, offsetof(ClarabelDefaultSettings, name)}
+
+static const ocp_qp_clarabel_setting clarabel_settings[] = {
+    CLARABEL_SETTING(max_iter, CLARABEL_SETTING_UINT),
+    CLARABEL_SETTING(time_limit, CLARABEL_SETTING_DOUBLE),
+    CLARABEL_SETTING(verbose, CLARABEL_SETTING_BOOL),
+    CLARABEL_SETTING(max_step_fraction, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(tol_gap_abs, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(tol_gap_rel, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(tol_feas, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(tol_infeas_abs, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(tol_infeas_rel, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(tol_ktratio, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(reduced_tol_gap_abs, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(reduced_tol_gap_rel, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(reduced_tol_feas, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(reduced_tol_infeas_abs, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(reduced_tol_infeas_rel, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(reduced_tol_ktratio, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(equilibrate_enable, CLARABEL_SETTING_BOOL),
+    CLARABEL_SETTING(equilibrate_max_iter, CLARABEL_SETTING_UINT),
+    CLARABEL_SETTING(equilibrate_min_scaling, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(equilibrate_max_scaling, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(linesearch_backtrack_step, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(min_switch_step_length, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(min_terminate_step_length, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(max_threads, CLARABEL_SETTING_UINT),
+    CLARABEL_SETTING(direct_kkt_solver, CLARABEL_SETTING_BOOL),
+    CLARABEL_SETTING(direct_solve_method, CLARABEL_SETTING_SOLVE_METHOD),
+    CLARABEL_SETTING(static_regularization_enable, CLARABEL_SETTING_BOOL),
+    CLARABEL_SETTING(static_regularization_constant, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(static_regularization_proportional, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(dynamic_regularization_enable, CLARABEL_SETTING_BOOL),
+    CLARABEL_SETTING(dynamic_regularization_eps, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(dynamic_regularization_delta, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(iterative_refinement_enable, CLARABEL_SETTING_BOOL),
+    CLARABEL_SETTING(iterative_refinement_reltol, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(iterative_refinement_abstol, CLARABEL_SETTING_FLOAT),
+    CLARABEL_SETTING(iterative_refinement_max_iter, CLARABEL_SETTING_UINT),
+    CLARABEL_SETTING(iterative_refinement_stop_ratio, CLARABEL_SETTING_FLOAT),
+};
+
+
+
+static void ocp_qp_clarabel_setting_set(ocp_qp_clarabel_opts *opts, const char *name, void *value)
+{
+    if (!strcmp(name, "presolve_enable"))
+    {
+        printf("\nerror: ocp_qp_clarabel_opts_set: clarabel_presolve_enable is not supported, "
+               "Clarabel does not accept data updates of a presolved problem\n");
+        exit(1);
+    }
+
+    int num_settings = sizeof(clarabel_settings) / sizeof(clarabel_settings[0]);
+
+    for (int ii = 0; ii < num_settings; ii++)
+    {
+        const ocp_qp_clarabel_setting *setting = &clarabel_settings[ii];
+        if (strcmp(name, setting->name))
+        {
+            continue;
+        }
+
+        char *ptr = (char *) opts->clarabel_opts + setting->offset;
+        if (setting->type == CLARABEL_SETTING_UINT)
+        {
+            int tmp = *(int *) value;
+            if (tmp < 0)
+            {
+                printf("\nerror: ocp_qp_clarabel_opts_set: clarabel_%s must be nonnegative, got %d\n", name, tmp);
+                exit(1);
+            }
+            *(uint32_t *) ptr = (uint32_t) tmp;
+        }
+        else if (setting->type == CLARABEL_SETTING_BOOL)
+        {
+            *(bool *) ptr = (*(int *) value != 0);
+        }
+        else if (setting->type == CLARABEL_SETTING_FLOAT)
+        {
+            *(ClarabelFloat *) ptr = *(double *) value;
+        }
+        else if (setting->type == CLARABEL_SETTING_DOUBLE)
+        {
+            *(double *) ptr = *(double *) value;
+        }
+        else
+        {
+            *(ClarabelDirectSolveMethods *) ptr = *(int *) value;
+        }
+        return;
+    }
+
+    printf("\nerror: ocp_qp_clarabel_opts_set: clarabel_%s is not a Clarabel setting supported by acados\n", name);
+    exit(1);
+}
+
+
 
 void ocp_qp_clarabel_opts_set(void *config_, void *opts_, const char *field, void *value)
 {
@@ -950,6 +1070,10 @@ void ocp_qp_clarabel_opts_set(void *config_, void *opts_, const char *field, voi
     else if (!strcmp(field, "print_level"))
     {
         // TODO implement print_level
+    }
+    else if (!strncmp(field, "clarabel_", 9))
+    {
+        ocp_qp_clarabel_setting_set(opts, field + 9, value);
     }
     else
     {

@@ -9,6 +9,7 @@
 
 #include <assert.h>
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 
 // blasfeo
@@ -861,12 +862,129 @@ static double ocp_qp_osqp_min_requested_tol(double a, double b)
 
 
 
+// OSQP settings which can be set by their OSQP name with the prefix "osqp_", e.g. "osqp_rho".
+// Integer valued settings take an int, real valued ones a double, enums their OSQP value as int.
+// allocate_solution is left out, acados reads the solution from OSQP.
+typedef enum
+{
+    OSQP_SETTING_INT,
+    OSQP_SETTING_FLOAT,
+    OSQP_SETTING_LINSYS_SOLVER,
+    OSQP_SETTING_PRECOND,
+} ocp_qp_osqp_setting_type;
+
+typedef struct
+{
+    const char *name;
+    ocp_qp_osqp_setting_type type;
+    size_t offset;
+    // only read by osqp_setup, osqp_update_settings ignores it
+    int setup_only;
+} ocp_qp_osqp_setting;
+
+#define OSQP_SETTING(name, type, setup_only) {#name, type, offsetof(OSQPSettings, name), setup_only}
+
+static const ocp_qp_osqp_setting osqp_settings[] = {
+    OSQP_SETTING(device, OSQP_SETTING_INT, 1),
+    OSQP_SETTING(linsys_solver, OSQP_SETTING_LINSYS_SOLVER, 1),
+    OSQP_SETTING(verbose, OSQP_SETTING_INT, 0),
+    OSQP_SETTING(profiler_level, OSQP_SETTING_INT, 0),
+    OSQP_SETTING(warm_starting, OSQP_SETTING_INT, 0),
+    OSQP_SETTING(scaling, OSQP_SETTING_INT, 1),
+    OSQP_SETTING(polishing, OSQP_SETTING_INT, 0),
+    OSQP_SETTING(rho, OSQP_SETTING_FLOAT, 1),
+    OSQP_SETTING(rho_is_vec, OSQP_SETTING_INT, 1),
+    OSQP_SETTING(sigma, OSQP_SETTING_FLOAT, 1),
+    OSQP_SETTING(alpha, OSQP_SETTING_FLOAT, 0),
+    OSQP_SETTING(cg_max_iter, OSQP_SETTING_INT, 0),
+    OSQP_SETTING(cg_tol_reduction, OSQP_SETTING_INT, 0),
+    OSQP_SETTING(cg_tol_fraction, OSQP_SETTING_FLOAT, 0),
+    OSQP_SETTING(cg_precond, OSQP_SETTING_PRECOND, 0),
+    OSQP_SETTING(adaptive_rho, OSQP_SETTING_INT, 1),
+    OSQP_SETTING(adaptive_rho_interval, OSQP_SETTING_INT, 1),
+    OSQP_SETTING(adaptive_rho_fraction, OSQP_SETTING_FLOAT, 1),
+    OSQP_SETTING(adaptive_rho_tolerance, OSQP_SETTING_FLOAT, 1),
+    OSQP_SETTING(max_iter, OSQP_SETTING_INT, 0),
+    OSQP_SETTING(eps_abs, OSQP_SETTING_FLOAT, 0),
+    OSQP_SETTING(eps_rel, OSQP_SETTING_FLOAT, 0),
+    OSQP_SETTING(eps_prim_inf, OSQP_SETTING_FLOAT, 0),
+    OSQP_SETTING(eps_dual_inf, OSQP_SETTING_FLOAT, 0),
+    OSQP_SETTING(scaled_termination, OSQP_SETTING_INT, 0),
+    OSQP_SETTING(check_termination, OSQP_SETTING_INT, 0),
+    OSQP_SETTING(check_dualgap, OSQP_SETTING_INT, 0),
+    OSQP_SETTING(time_limit, OSQP_SETTING_FLOAT, 0),
+    OSQP_SETTING(delta, OSQP_SETTING_FLOAT, 0),
+    OSQP_SETTING(polish_refine_iter, OSQP_SETTING_INT, 0),
+};
+
+
+
+static void ocp_qp_osqp_setting_set(ocp_qp_osqp_opts *opts, const char *name, void *value)
+{
+    int num_settings = sizeof(osqp_settings) / sizeof(osqp_settings[0]);
+
+    for (int ii = 0; ii < num_settings; ii++)
+    {
+        const ocp_qp_osqp_setting *setting = &osqp_settings[ii];
+        if (strcmp(name, setting->name))
+        {
+            continue;
+        }
+
+        char *ptr = (char *) opts->osqp_opts + setting->offset;
+        if (setting->type == OSQP_SETTING_INT)
+        {
+            *(OSQPInt *) ptr = *(int *) value;
+        }
+        else if (setting->type == OSQP_SETTING_FLOAT)
+        {
+            *(OSQPFloat *) ptr = *(double *) value;
+        }
+        else if (setting->type == OSQP_SETTING_LINSYS_SOLVER)
+        {
+            *(enum osqp_linsys_solver_type *) ptr = *(int *) value;
+        }
+        else
+        {
+            *(osqp_precond_type *) ptr = *(int *) value;
+        }
+        return;
+    }
+
+    printf("\nerror: ocp_qp_osqp_opts_set: osqp_%s is not an OSQP setting supported by acados\n", name);
+    exit(1);
+}
+
+
+
 // the smallest requested generic tolerance, negative if none is set
 static double ocp_qp_osqp_requested_tol(const ocp_qp_osqp_opts *opts)
 {
     double tol = ocp_qp_osqp_min_requested_tol(opts->tol_stat, opts->tol_eq);
     tol = ocp_qp_osqp_min_requested_tol(tol, opts->tol_ineq);
     return ocp_qp_osqp_min_requested_tol(tol, opts->tol_comp);
+}
+
+
+
+static size_t ocp_qp_osqp_setting_size(ocp_qp_osqp_setting_type type)
+{
+    if (type == OSQP_SETTING_INT)
+    {
+        return sizeof(OSQPInt);
+    }
+    else if (type == OSQP_SETTING_FLOAT)
+    {
+        return sizeof(OSQPFloat);
+    }
+    else if (type == OSQP_SETTING_LINSYS_SOLVER)
+    {
+        return sizeof(enum osqp_linsys_solver_type);
+    }
+    else
+    {
+        return sizeof(osqp_precond_type);
+    }
 }
 
 
@@ -885,13 +1003,43 @@ static void ocp_qp_osqp_tolerance_set(ocp_qp_osqp_opts *opts)
 
 
 
+// osqp_update_settings ignores the settings which only osqp_setup reads: warn once per change
+static void ocp_qp_osqp_check_setup_only_settings(const OSQPSettings *settings, OSQPSettings *setup_settings)
+{
+    int num_settings = sizeof(osqp_settings) / sizeof(osqp_settings[0]);
+
+    for (int ii = 0; ii < num_settings; ii++)
+    {
+        const ocp_qp_osqp_setting *setting = &osqp_settings[ii];
+        if (!setting->setup_only)
+        {
+            continue;
+        }
+
+        const char *ptr = (const char *) settings + setting->offset;
+        char *setup_ptr = (char *) setup_settings + setting->offset;
+        size_t size = ocp_qp_osqp_setting_size(setting->type);
+        if (memcmp(ptr, setup_ptr, size))
+        {
+#ifndef ACADOS_SILENT
+            printf("\nWARNING: ocp_qp_osqp: osqp_%s was changed after the first solve, "
+                   "OSQP only reads it in osqp_setup, the change has no effect.\n", setting->name);
+#endif
+            memcpy(setup_ptr, ptr, size);
+        }
+    }
+}
+
+
+
 void ocp_qp_osqp_opts_set(void *config_, void *opts_, const char *field, void *value)
 {
     ocp_qp_osqp_opts *opts = opts_;
 
     // NOTE: settings are passed to OSQP at every call, via osqp_setup on the first call and
     // osqp_update_settings afterwards; some settings can only be set before the first call,
-    // see the documentation of osqp_update_settings.
+    // see the documentation of osqp_update_settings. A later change of those gives a warning.
+    // All OSQP settings can also be set by their OSQP name with the prefix "osqp_", see osqp_settings.
     if (!strcmp(field, "iter_max"))
     {
         int *tmp_ptr = value;
@@ -932,6 +1080,18 @@ void ocp_qp_osqp_opts_set(void *config_, void *opts_, const char *field, void *v
     {
         int *tmp_ptr = value;
         opts->osqp_opts->warm_starting = *tmp_ptr;
+    }
+    else if (!strncmp(field, "osqp_", 5))
+    {
+        ocp_qp_osqp_setting_set(opts, field + 5, value);
+        // native tolerances replace the generic ones set before: the last setting counts
+        if (!strcmp(field, "osqp_eps_abs") || !strcmp(field, "osqp_eps_rel"))
+        {
+            opts->tol_stat = -1.0;
+            opts->tol_eq = -1.0;
+            opts->tol_ineq = -1.0;
+            opts->tol_comp = -1.0;
+        }
     }
     else
     {
@@ -1303,7 +1463,12 @@ int ocp_qp_osqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
         osqp_update_data_vec(mem->osqp_solver, mem->q, mem->l, mem->u);
         osqp_update_data_mat(mem->osqp_solver, mem->P_x, NULL, mem->P->p[mem->P->n],
                              mem->A_x, NULL, mem->A->p[mem->A->n]);
-        osqp_update_settings(mem->osqp_solver, &settings);
+        ocp_qp_osqp_check_setup_only_settings(opts->osqp_opts, &mem->setup_settings);
+        if (osqp_update_settings(mem->osqp_solver, &settings) != 0)
+        {
+            printf("\nerror: ocp_qp_osqp: osqp_update_settings failed, settings are invalid\n");
+            exit(1);
+        }
     }
     else
     {
@@ -1314,6 +1479,7 @@ int ocp_qp_osqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
             exit(1);
         }
         mem->first_run = 0;
+        mem->setup_settings = *opts->osqp_opts;
     }
 
     // solve OSQP

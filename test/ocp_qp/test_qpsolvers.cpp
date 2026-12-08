@@ -247,3 +247,124 @@ TEST_CASE("mass spring example", "[QP solvers]")
     }  // END_FOR_SOLVERS
 
 }  // END_TEST_CASE
+
+
+
+#if defined(ACADOS_WITH_OSQP) || defined(ACADOS_WITH_CLARABEL) || defined(ACADOS_WITH_DAQP)
+TEST_CASE("native solver settings", "[QP solvers]")
+{
+    // OSQP, Clarabel and DAQP take their own settings by name, with the solver name as prefix.
+    // An iteration limit set this way has to stop the solver at that iteration.
+    struct native_case
+    {
+        std::string name;
+        ocp_qp_solver_t solver;
+        std::string field;
+    };
+    vector<native_case> cases = {
+#ifdef ACADOS_WITH_OSQP
+        {"SPARSE_OSQP", PARTIAL_CONDENSING_OSQP, "osqp_max_iter"},
+#endif
+#ifdef ACADOS_WITH_CLARABEL
+        {"SPARSE_CLARABEL", PARTIAL_CONDENSING_CLARABEL, "clarabel_max_iter"},
+#endif
+#ifdef ACADOS_WITH_DAQP
+        {"DENSE_DAQP", FULL_CONDENSING_DAQP, "daqp_iter_limit"},
+        {"SPARSE_DAQP", PARTIAL_CONDENSING_DAQP, "daqp_iter_limit"},
+#endif
+    };
+
+    int nx_ = 8;
+    int nu_ = 3;
+    int N = 15;
+    int nb_ = 11;
+    int ng_ = 0;
+    int ngN = 0;
+
+    for (auto &test_case : cases)
+    {
+        SECTION(test_case.name)
+        {
+            ocp_qp_solver_plan_t plan;
+            plan.qp_solver = test_case.solver;
+
+            ocp_qp_xcond_solver_config *config = ocp_qp_xcond_solver_config_create(plan);
+            ocp_qp_xcond_solver_dims *qp_dims = create_ocp_qp_dims_mass_spring(config, N, nx_, nu_, nb_, ng_, ngN);
+            ocp_qp_in *qp_in = create_ocp_qp_in_mass_spring(qp_dims->orig_dims);
+            ocp_qp_out *qp_out = ocp_qp_out_create(qp_dims->orig_dims);
+            void *opts = ocp_qp_xcond_solver_opts_create(config, qp_dims);
+
+            int iter_max = 2;
+            config->opts_set(config, opts, test_case.field.c_str(), &iter_max);
+
+            ocp_qp_solver *qp_solver = ocp_qp_create(config, qp_dims, opts);
+            int acados_return = ocp_qp_solve(qp_solver, qp_in, qp_out);
+
+            qp_info *info = (qp_info *) qp_out->misc;
+            REQUIRE(acados_return != ACADOS_SUCCESS);
+            REQUIRE(info->num_iter == iter_max);
+
+            free(qp_solver);
+            free(qp_out);
+            free(qp_in);
+            free(qp_dims);
+            free(opts);
+            free(config);
+        }
+    }
+}
+#endif
+
+
+
+#ifdef ACADOS_WITH_QPOASES
+TEST_CASE("native qpOASES options", "[QP solvers]")
+{
+    // Without a warm start, qpOASES starts from the working set given by initialStatusBounds:
+    // with ST_LOWER (-1) all bounds are active at first instead of none, which takes a different
+    // number of working set changes to the same solution
+    int N = 15;
+    double tol = 1e-8;
+    int num_iter[2];
+
+    for (int with_option = 0; with_option < 2; with_option++)
+    {
+        ocp_qp_solver_plan_t plan;
+        plan.qp_solver = FULL_CONDENSING_QPOASES;
+        ocp_qp_xcond_solver_config *config = ocp_qp_xcond_solver_config_create(plan);
+        ocp_qp_xcond_solver_dims *qp_dims = create_ocp_qp_dims_mass_spring(config, N, 8, 3, 11, 0, 0);
+        ocp_qp_in *qp_in = create_ocp_qp_in_mass_spring(qp_dims->orig_dims);
+        ocp_qp_out *qp_out = ocp_qp_out_create(qp_dims->orig_dims);
+        void *opts = ocp_qp_xcond_solver_opts_create(config, qp_dims);
+
+        int warm_start = 0;
+        config->opts_set(config, opts, "warm_start", &warm_start);
+        if (with_option)
+        {
+            int st_lower = -1;
+            config->opts_set(config, opts, "qpoases_initialStatusBounds", &st_lower);
+        }
+
+        ocp_qp_solver *qp_solver = ocp_qp_create(config, qp_dims, opts);
+        REQUIRE(ocp_qp_solve(qp_solver, qp_in, qp_out) == ACADOS_SUCCESS);
+        num_iter[with_option] = ((qp_info *) qp_out->misc)->num_iter;
+
+        double res[4];
+        ocp_qp_inf_norm_residuals(qp_dims->orig_dims, qp_in, qp_out, res);
+        for (int ii = 0; ii < 4; ii++)
+        {
+            REQUIRE(res[ii] <= tol);
+        }
+
+        free(qp_solver);
+        free(opts);
+        free(qp_out);
+        free(qp_in);
+        free(qp_dims);
+        free(config);
+    }
+    std::cout << "\nqpOASES working set changes: " << num_iter[0] << " with the preset, "
+              << num_iter[1] << " with initialStatusBounds ST_LOWER\n";
+    REQUIRE(num_iter[0] != num_iter[1]);
+}
+#endif

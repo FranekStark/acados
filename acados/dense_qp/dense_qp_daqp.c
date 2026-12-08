@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <assert.h>
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 #include <stdio.h>
 // blasfeo
@@ -89,6 +90,77 @@ void dense_qp_daqp_opts_update(void *config_, dense_qp_dims *dims, void *opts_)
 
 
 
+// DAQP settings which can be set by their DAQP name with the prefix "daqp_", e.g. "daqp_dual_tol".
+// Integer valued settings take an int, real valued ones a double. Used by the dense and the
+// partial condensing (ocp_qp_daqp.c) wrapper.
+typedef enum
+{
+    DAQP_SETTING_INT,
+    DAQP_SETTING_FLOAT,
+} dense_qp_daqp_setting_type;
+
+typedef struct
+{
+    const char *name;
+    dense_qp_daqp_setting_type type;
+    size_t offset;
+} dense_qp_daqp_setting;
+
+#define DAQP_SETTING(name, type) {#name, type, offsetof(DAQPSettings, name)}
+
+static const dense_qp_daqp_setting daqp_settings[] = {
+    DAQP_SETTING(primal_tol, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(dual_tol, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(zero_tol, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(pivot_tol, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(progress_tol, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(cycle_tol, DAQP_SETTING_INT),
+    DAQP_SETTING(iter_limit, DAQP_SETTING_INT),
+    DAQP_SETTING(fval_bound, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(eps_prox, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(eta_prox, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(rho_soft, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(rel_subopt, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(abs_subopt, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(sing_tol, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(refactor_tol, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(time_limit, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(w_soft, DAQP_SETTING_FLOAT),
+    DAQP_SETTING(eq_reduction, DAQP_SETTING_INT),
+    DAQP_SETTING(presolve, DAQP_SETTING_INT),
+};
+
+
+
+// Sets the DAQP setting name to *value; returns 0 if DAQP has no such setting.
+int dense_qp_daqp_settings_set(DAQPSettings *settings, const char *name, void *value)
+{
+    int num_settings = sizeof(daqp_settings) / sizeof(daqp_settings[0]);
+
+    for (int ii = 0; ii < num_settings; ii++)
+    {
+        const dense_qp_daqp_setting *setting = &daqp_settings[ii];
+        if (strcmp(name, setting->name))
+        {
+            continue;
+        }
+
+        char *ptr = (char *) settings + setting->offset;
+        if (setting->type == DAQP_SETTING_INT)
+        {
+            *(int *) ptr = *(int *) value;
+        }
+        else
+        {
+            *(c_float *) ptr = *(double *) value;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+
+
 void dense_qp_daqp_opts_set(void *config_, void *opts_, const char *field, void *value)
 {
     dense_qp_daqp_opts *opts = opts_;
@@ -125,6 +197,17 @@ void dense_qp_daqp_opts_set(void *config_, void *opts_, const char *field, void 
     {
         int *print_level = value;
         opts->print_level = *print_level;
+    }
+    else if (!strncmp(field, "daqp_", 5))
+    {
+        // acados sets up the DAQP problem itself and calls its active-set solver directly, so
+        // time_limit, the proximal-point settings (eps_prox, eta_prox, rel_subopt, abs_subopt),
+        // eq_reduction and presolve have no effect here
+        if (!dense_qp_daqp_settings_set(opts->daqp_opts, field + 5, value))
+        {
+            printf("\nerror: dense_qp_daqp_opts_set: %s is not a DAQP setting\n", field);
+            exit(1);
+        }
     }
     else
     {

@@ -10,6 +10,7 @@
 // external
 #include <stdlib.h>
 #include <assert.h>
+#include <stddef.h>
 #include <string.h>
 // blasfeo
 #include "blasfeo_d_aux.h"
@@ -59,11 +60,204 @@
  * opts
  ************************************************/
 
+// qpOASES options which can be set by their qpOASES name with the prefix "qpoases_", e.g.
+// "qpoases_terminationTolerance". Options of type BooleanType, PrintLevel and SubjectToStatus take
+// their qpOASES value as int, real valued ones a double.
+typedef enum
+{
+    QPOASES_OPTION_BOOLEAN,
+    QPOASES_OPTION_INT,
+    QPOASES_OPTION_REAL,
+    QPOASES_OPTION_PRINT_LEVEL,
+    QPOASES_OPTION_SUBJECT_TO_STATUS,
+} dense_qp_qpoases_option_type;
+
+typedef struct
+{
+    const char *name;
+    dense_qp_qpoases_option_type type;
+    size_t offset;
+} dense_qp_qpoases_option;
+
+#define QPOASES_OPTION(name, type) {#name, type, offsetof(Options, name)}
+
+static const dense_qp_qpoases_option qpoases_options[] = {
+    QPOASES_OPTION(printLevel, QPOASES_OPTION_PRINT_LEVEL),
+    QPOASES_OPTION(enableRamping, QPOASES_OPTION_BOOLEAN),
+    QPOASES_OPTION(enableFarBounds, QPOASES_OPTION_BOOLEAN),
+    QPOASES_OPTION(enableFlippingBounds, QPOASES_OPTION_BOOLEAN),
+    QPOASES_OPTION(enableRegularisation, QPOASES_OPTION_BOOLEAN),
+    QPOASES_OPTION(enableFullLITests, QPOASES_OPTION_BOOLEAN),
+    QPOASES_OPTION(enableNZCTests, QPOASES_OPTION_BOOLEAN),
+    QPOASES_OPTION(enableDriftCorrection, QPOASES_OPTION_INT),
+    QPOASES_OPTION(enableCholeskyRefactorisation, QPOASES_OPTION_INT),
+    QPOASES_OPTION(enableEqualities, QPOASES_OPTION_BOOLEAN),
+    QPOASES_OPTION(terminationTolerance, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(boundTolerance, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(boundRelaxation, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(epsNum, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(epsDen, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(maxPrimalJump, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(maxDualJump, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(initialRamping, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(finalRamping, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(initialFarBounds, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(growFarBounds, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(initialStatusBounds, QPOASES_OPTION_SUBJECT_TO_STATUS),
+    QPOASES_OPTION(epsFlipping, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(numRegularisationSteps, QPOASES_OPTION_INT),
+    QPOASES_OPTION(epsRegularisation, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(numRefinementSteps, QPOASES_OPTION_INT),
+    QPOASES_OPTION(epsIterRef, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(epsLITests, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(epsNZCTests, QPOASES_OPTION_REAL),
+    QPOASES_OPTION(enableDropInfeasibles, QPOASES_OPTION_BOOLEAN),
+    QPOASES_OPTION(dropBoundPriority, QPOASES_OPTION_INT),
+    QPOASES_OPTION(dropEqConPriority, QPOASES_OPTION_INT),
+    QPOASES_OPTION(dropIneqConPriority, QPOASES_OPTION_INT),
+};
+
+#define QPOASES_NUM_OPTIONS ((int) (sizeof(qpoases_options) / sizeof(qpoases_options[0])))
+
+
+
+static size_t dense_qp_qpoases_option_size(dense_qp_qpoases_option_type type)
+{
+    if (type == QPOASES_OPTION_BOOLEAN)
+    {
+        return sizeof(BooleanType);
+    }
+    else if (type == QPOASES_OPTION_INT)
+    {
+        return sizeof(int);
+    }
+    else if (type == QPOASES_OPTION_REAL)
+    {
+        return sizeof(real_t);
+    }
+    else if (type == QPOASES_OPTION_PRINT_LEVEL)
+    {
+        return sizeof(PrintLevel);
+    }
+    else
+    {
+        return sizeof(SubjectToStatus);
+    }
+}
+
+
+
+static void dense_qp_qpoases_option_set(dense_qp_qpoases_opts *opts, const char *name, void *value)
+{
+    for (int ii = 0; ii < QPOASES_NUM_OPTIONS; ii++)
+    {
+        const dense_qp_qpoases_option *option = &qpoases_options[ii];
+        if (strcmp(name, option->name))
+        {
+            continue;
+        }
+
+        char *ptr = (char *) opts->native_options + option->offset;
+        if (option->type == QPOASES_OPTION_BOOLEAN)
+        {
+            if (*(int *) value)
+            {
+                *(BooleanType *) ptr = BT_TRUE;
+            }
+            else
+            {
+                *(BooleanType *) ptr = BT_FALSE;
+            }
+        }
+        else if (option->type == QPOASES_OPTION_INT)
+        {
+            *(int *) ptr = *(int *) value;
+        }
+        else if (option->type == QPOASES_OPTION_REAL)
+        {
+            *(real_t *) ptr = *(double *) value;
+        }
+        else if (option->type == QPOASES_OPTION_PRINT_LEVEL)
+        {
+            *(PrintLevel *) ptr = (PrintLevel) *(int *) value;
+        }
+        else
+        {
+            *(SubjectToStatus *) ptr = (SubjectToStatus) *(int *) value;
+        }
+        opts->native_options_set[ii] = 1;
+        return;
+    }
+
+    printf("\nerror: dense_qp_qpoases_opts_set: qpoases_%s is not a qpOASES option\n", name);
+    exit(1);
+}
+
+
+
+// the generic tolerances replace a terminationTolerance set before: the last setting counts
+static void dense_qp_qpoases_option_unset(dense_qp_qpoases_opts *opts, const char *name)
+{
+    for (int ii = 0; ii < QPOASES_NUM_OPTIONS; ii++)
+    {
+        if (!strcmp(name, qpoases_options[ii].name))
+        {
+            opts->native_options_set[ii] = 0;
+        }
+    }
+}
+
+
+
+// Fills the options passed to qpOASES: the preset (with with_preset and set_acado_opts the MPC
+// preset with acados' tolerance, otherwise qpOASES' default) and on top the options set as
+// "qpoases_<name>". Returns 0 if there is nothing to pass, qpOASES then keeps its own options.
+static int dense_qp_qpoases_fill_options(const dense_qp_qpoases_opts *opts, int with_preset,
+                                         Options *options)
+{
+    int num_native = 0;
+    for (int ii = 0; ii < QPOASES_NUM_OPTIONS; ii++)
+    {
+        num_native += opts->native_options_set[ii];
+    }
+
+    if (with_preset && opts->set_acado_opts)
+    {
+        Options_setToMPC(options);
+        options->terminationTolerance = opts->tolerance;
+    }
+    else if (num_native > 0)
+    {
+        Options_setToDefault(options);
+    }
+    else
+    {
+        return 0;
+    }
+
+    for (int ii = 0; ii < QPOASES_NUM_OPTIONS; ii++)
+    {
+        if (opts->native_options_set[ii])
+        {
+            const dense_qp_qpoases_option *option = &qpoases_options[ii];
+            memcpy((char *) options + option->offset,
+                   (const char *) opts->native_options + option->offset,
+                   dense_qp_qpoases_option_size(option->type));
+        }
+    }
+    return 1;
+}
+
+
+
 acados_size_t dense_qp_qpoases_opts_calculate_size(void *config_, dense_qp_dims *dims)
 {
     acados_size_t size = 0;
     size += sizeof(dense_qp_qpoases_opts);
+    size += sizeof(Options);
+    size += QPOASES_NUM_OPTIONS * sizeof(int);
 
+    size += 8;  // alignment
     make_int_multiple_of(8, &size);
 
     return size;
@@ -79,6 +273,13 @@ void *dense_qp_qpoases_opts_assign(void *config_, dense_qp_dims *dims, void *raw
 
     opts = (dense_qp_qpoases_opts *) c_ptr;
     c_ptr += sizeof(dense_qp_qpoases_opts);
+
+    align_char_to(8, &c_ptr);
+    opts->native_options = c_ptr;
+    c_ptr += sizeof(Options);
+
+    opts->native_options_set = (int *) c_ptr;
+    c_ptr += QPOASES_NUM_OPTIONS * sizeof(int);
 
     assert((char *) raw_memory + dense_qp_qpoases_opts_calculate_size(config_, dims) >= c_ptr);
 
@@ -106,6 +307,12 @@ void dense_qp_qpoases_opts_initialize_default(void *config_, dense_qp_dims *dims
     opts->tol_stat = -1.0;
     opts->tol_eq = -1.0;
     opts->tol_ineq = -1.0;
+
+    Options_setToDefault((Options *) opts->native_options);
+    for (int ii = 0; ii < QPOASES_NUM_OPTIONS; ii++)
+    {
+        opts->native_options_set[ii] = 0;
+    }
 
     return;
 }
@@ -166,16 +373,19 @@ void dense_qp_qpoases_opts_set(void *config_, void *opts_, const char *field, vo
     {
         opts->tol_stat = *(double *) value;
         dense_qp_qpoases_apply_tolerances(opts);
+        dense_qp_qpoases_option_unset(opts, "terminationTolerance");
     }
     else if (!strcmp(field, "tol_eq"))
     {
         opts->tol_eq = *(double *) value;
         dense_qp_qpoases_apply_tolerances(opts);
+        dense_qp_qpoases_option_unset(opts, "terminationTolerance");
     }
     else if (!strcmp(field, "tol_ineq"))
     {
         opts->tol_ineq = *(double *) value;
         dense_qp_qpoases_apply_tolerances(opts);
+        dense_qp_qpoases_option_unset(opts, "terminationTolerance");
     }
     else if (!strcmp(field, "tol_comp"))
     {
@@ -213,6 +423,10 @@ void dense_qp_qpoases_opts_set(void *config_, void *opts_, const char *field, vo
     else if (!strcmp(field, "print_level"))
     {
         // TODO implement print_level
+    }
+    else if (!strncmp(field, "qpoases_", 8))
+    {
+        dense_qp_qpoases_option_set(opts, field + 8, value);
     }
     else
     {
@@ -687,11 +901,9 @@ int dense_qp_qpoases(void *config_, dense_qp_in *qp_in, dense_qp_out *qp_out, vo
                 QProblemCON(QP, nv2, nc2, HST_POSDEF);
                 QProblem_setPrintLevel(QP, PL_MEDIUM);
                 // QProblem_setPrintLevel(QP, PL_DEBUG_ITER);
-                if (opts->set_acado_opts)
+                Options options;
+                if (dense_qp_qpoases_fill_options(opts, 1, &options))
                 {
-                    static Options options;
-                    Options_setToMPC(&options);
-                    options.terminationTolerance = opts->tolerance;
                     QProblem_setOptions(QP, options);
                 }
 
@@ -720,12 +932,10 @@ int dense_qp_qpoases(void *config_, dense_qp_in *qp_in, dense_qp_out *qp_out, vo
                 QProblemBCON(QPB, nv, HST_POSDEF);
                 QProblemB_setPrintLevel(QPB, PL_MEDIUM);
                 // QProblemB_setPrintLevel(QPB, PL_DEBUG_ITER);
-                if (opts->set_acado_opts)
+                Options options;
+                if (dense_qp_qpoases_fill_options(opts, 1, &options))
                 {
-                    static Options options;
-                    Options_setToMPC(&options);
-                    options.terminationTolerance = opts->tolerance;
-                    QProblem_setOptions(QP, options);
+                    QProblemB_setOptions(QPB, options);
                 }
                 QProblemB_init(QPB, H, g, d_lb, d_ub, &nwsr, &cputime);
                 memory->first_it = 0;
@@ -758,7 +968,11 @@ int dense_qp_qpoases(void *config_, dense_qp_in *qp_in, dense_qp_out *qp_out, vo
                 // options.initialStatusBounds = ST_INACTIVE;
                 // options.terminationTolerance = opts->tolerance;
                 // QProblem_setOptions( QP, options );
-
+                Options options;
+                if (dense_qp_qpoases_fill_options(opts, 0, &options))
+                {
+                    QProblem_setOptions(QP, options);
+                }
 
                 qpoases_status = (ns > 0) ?
                     QProblem_initW(QP, HH, gg, CC, d_lb, d_ub, d_lg, d_ug, &nwsr, &cputime,
@@ -772,11 +986,9 @@ int dense_qp_qpoases(void *config_, dense_qp_in *qp_in, dense_qp_out *qp_out, vo
             }
             else
             {
-                if (opts->set_acado_opts)
+                Options options;
+                if (dense_qp_qpoases_fill_options(opts, 1, &options))
                 {
-                    static Options options;
-                    Options_setToMPC(&options);
-                    options.terminationTolerance = opts->tolerance;
                     QProblem_setOptions(QP, options);
                 }
                 if (opts->warm_start)
@@ -811,6 +1023,11 @@ int dense_qp_qpoases(void *config_, dense_qp_in *qp_in, dense_qp_out *qp_out, vo
                 // Options_setToDefault( &options );
                 // options.initialStatusBounds = ST_INACTIVE;
                 // QProblemB_setOptions( QPB, options );
+                Options options;
+                if (dense_qp_qpoases_fill_options(opts, 0, &options))
+                {
+                    QProblemB_setOptions(QPB, options);
+                }
                 qpoases_status = QProblemB_initW(QPB, H, g, d_lb, d_ub, &nwsr, &cputime,
                                                  /* primal_sol */ NULL, /* dual sol */ NULL,
                                                  /* guessed bounds */ NULL,
@@ -818,11 +1035,9 @@ int dense_qp_qpoases(void *config_, dense_qp_in *qp_in, dense_qp_out *qp_out, vo
             }
             else
             {
-                if (opts->set_acado_opts)
+                Options options;
+                if (dense_qp_qpoases_fill_options(opts, 1, &options))
                 {
-                    static Options options;
-                    Options_setToMPC(&options);
-                    options.terminationTolerance = opts->tolerance;
                     QProblemB_setOptions(QPB, options);
                 }
                 if (opts->warm_start)

@@ -68,6 +68,8 @@ void dense_qp_daqp_opts_initialize_default(void *config, dense_qp_dims *dims, vo
 //
 void dense_qp_daqp_opts_update(void *config, dense_qp_dims *dims, void *opts_);
 //
+int dense_qp_daqp_settings_set(DAQPSettings *settings, const char *name, void *value);
+//
 // memory
 // DAQPWorkspace with its arrays (ldp = 0: without M, dupper, dlower, v, scaling, x and sense, as for DAQP's multistage solver)
 acados_size_t daqp_workspace_calculate_size(int n, int m, int ms, int ns, int ldp);

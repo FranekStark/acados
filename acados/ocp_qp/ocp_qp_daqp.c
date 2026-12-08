@@ -149,6 +149,16 @@ void ocp_qp_daqp_opts_set(void *config_, void *opts_, const char *field, void *v
         }
         opts->binary_horizon = binary_horizon;
     }
+    else if (!strncmp(field, "daqp_", 5))
+    {
+        // DAQP settings by name, see dense_qp_daqp_settings_set; eq_reduction and presolve have
+        // no effect here, the multistage solver does not use them
+        if (!dense_qp_daqp_settings_set(opts->daqp_opts, field + 5, value))
+        {
+            printf("\nerror: ocp_qp_daqp_opts_set: %s is not a DAQP setting\n", field);
+            exit(1);
+        }
+    }
     else
     {
         printf("\nerror: ocp_qp_daqp_opts_set: wrong field: %s\n", field);
