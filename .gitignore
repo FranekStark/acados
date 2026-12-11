@@ -105,6 +105,8 @@ codegen_sim*
 *.swp
 build/
 include/
+# the C interface of ProxSuite keeps its header in an include/ directory
+!external/proxsuite_c/include/
 lib/
 bin/
 local/
